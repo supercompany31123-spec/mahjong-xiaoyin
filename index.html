@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🀄 麻將對對碰</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: linear-gradient(135deg, #1a472a 0%, #2d5a3d 100%);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    color: #fff;
+    padding: 10px;
+  }
+  h1 { font-size: 1.8rem; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+  .info-bar {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 10px;
+    font-size: 1.1rem;
+  }
+  .info-bar span { 
+    background: rgba(0,0,0,0.3); 
+    padding: 6px 16px; 
+    border-radius: 20px;
+  }
+  #moves { color: #ffd700; }
+  #pairs { color: #7fff7f; }
+  #timer { color: #ff6b6b; }
+  #game-board {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 6px;
+    background: rgba(0,0,0,0.4);
+    padding: 12px;
+    border-radius: 12px;
+    border: 3px solid #c9a84c;
+    max-width: 400px;
+  }
+  .tile {
+    width: 42px;
+    height: 56px;
+    background: linear-gradient(145deg, #fff 0%, #e8e0d0 100%);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    cursor: pointer;
+    box-shadow: 2px 2px 5px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.8);
+    transition: all 0.15s;
+    user-select: none;
+    position: relative;
+  }
+  .tile:hover:not(.removed):not(.selected) {
+    transform: translateY(-3px);
+    box-shadow: 3px 4px 8px rgba(0,0,0,0.5);
+  }
+  .tile.selected {
+    transform: translateY(-5px) scale(1.05);
+    box-shadow: 0 0 0 3px #ffd700, 4px 6px 12px rgba(0,0,0,0.5);
+    z-index: 10;
+  }
+  .tile.matched {
+    animation: matchAnim 0.4s ease-out forwards;
+  }
+  .tile.removed {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  @keyframes matchAnim {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.3) rotate(10deg); }
+    100% { transform: scale(0); opacity: 0; }
+  }
+  .tile.shake {
+    animation: shake 0.3s ease-out;
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    75% { transform: translateX(5px); }
+  }
+  #start-btn {
+    margin-top: 15px;
+    padding: 12px 40px;
+    font-size: 1.1rem;
+    background: linear-gradient(145deg, #c9a84c, #a07830);
+    color: #fff;
+    border: none;
+    border-radius: 25px;
+    cursor: pointer;
+    font-weight: bold;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+  }
+  #start-btn:hover { 
+    background: linear-gradient(145deg, #d4b85c, #b08a40);
+    transform: translateY(-2px);
+  }
+  #msg {
+    margin-top: 12px;
+    font-size: 1rem;
+    color: #ffd700;
+    min-height: 24px;
+    text-align: center;
+  }
+  .tile.removed { visibility: hidden; }
+</style>
+</head>
+<body>
+<h1>🀄 麻將對對碰</h1>
+<div class="info-bar">
+  <span>👆 <span id="moves">0</span> 步</span>
+  <span>🎯 <span id="pairs">0</span>/16 對</span>
+  <span>⏱️ <span id="timer">--</span></span>
+</div>
+<div id="game-board"></div>
+<button id="start-btn">開始遊戲</button>
+<p id="msg">找出所有相同的麻將牌！</p>
+
+<script>
+const board = document.getElementById('game-board');
+const movesEl = document.getElementById('moves');
+const pairsEl = document.getElementById('pairs');
+const timerEl = document.getElementById('timer');
+const startBtn = document.getElementById('start-btn');
+const msgEl = document.getElementById('msg');
+
+// 麻將牌 Unicode
+const TILES = [
+  '🀇','🀈','🀉','🀊','🀋','🀌','🀍','🀎','🀏', // 萬 1-9
+  '🀙','🀚','🀛','🀜','🀝','🀞','🀟','🀠','🀡', // 筒 1-9
+  '🀐','🀑','🀒','🀓','🀔','🀕','🀖','🀗','🀘', // 條 1-9
+  '🀀','🀁','🀂','🀃', // 東南西北
+  '🀄','🀅','🀆', // 中發白
+];
+
+let tiles = [], selected = [], matched = 0, moves = 0, startTime = null, timerInterval = null, gameActive = false;
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function formatTime(ms) {
+  const s = Math.floor(ms / 1000);
+  return `${s}秒`;
+}
+
+function updateTimer() {
+  if (!startTime) return;
+  timerEl.textContent = formatTime(Date.now() - startTime);
+}
+
+function createBoard() {
+  // 32種不同牌，每種2張 = 64張，排成 8x8
+  const pool = [...TILES].slice(0, 32);
+  const deck = shuffle([...pool, ...pool]);
+  board.innerHTML = '';
+  tiles = [];
+  deck.forEach((char, idx) => {
+    const el = document.createElement('div');
+    el.className = 'tile';
+    el.textContent = char;
+    el.dataset.index = idx;
+    el.dataset.char = char;
+    el.onclick = () => onTileClick(el);
+    board.appendChild(el);
+    tiles.push({ el, char, matched: false });
+  });
+}
+
+function onTileClick(el) {
+  if (!gameActive) return;
+  const idx = parseInt(el.dataset.index);
+  if (tiles[idx].matched || el.classList.contains('selected')) return;
+  
+  el.classList.add('selected');
+  selected.push(idx);
+
+  if (selected.length === 2) {
+    moves++;
+    movesEl.textContent = moves;
+    const [i1, i2] = selected;
+    if (tiles[i1].char === tiles[i2].char) {
+      // 配對成功
+      tiles[i1].matched = true;
+      tiles[i2].matched = true;
+      setTimeout(() => {
+        tiles[i1].el.classList.add('matched');
+        tiles[i2].el.classList.add('matched');
+        setTimeout(() => {
+          tiles[i1].el.classList.add('removed');
+          tiles[i2].el.classList.add('removed');
+        }, 400);
+      }, 200);
+      matched++;
+      pairsEl.textContent = matched;
+      if (matched === 32) {
+        gameActive = false;
+        clearInterval(timerInterval);
+        msgEl.textContent = `🎉 太神了！用了 ${moves} 步，時間 ${timerEl.textContent}！`;
+        startBtn.textContent = '再玩一次';
+      }
+    } else {
+      // 配對失敗，晃動
+      tiles[i1].el.classList.add('shake');
+      tiles[i2].el.classList.add('shake');
+      setTimeout(() => {
+        tiles[i1].el.classList.remove('shake');
+        tiles[i2].el.classList.remove('shake');
+      }, 300);
+    }
+    setTimeout(() => {
+      tiles[i1].el.classList.remove('selected');
+      tiles[i2].el.classList.remove('selected');
+    }, 300);
+    selected = [];
+  }
+}
+
+function startGame() {
+  matched = 0; moves = 0; selected = []; startTime = Date.now(); gameActive = true;
+  movesEl.textContent = '0';
+  pairsEl.textContent = '0';
+  timerEl.textContent = '0秒';
+  msgEl.textContent = '找出所有相同的麻將牌！';
+  startBtn.textContent = '重新開始';
+  clearInterval(timerInterval);
+  timerInterval = setInterval(updateTimer, 1000);
+  createBoard();
+}
+
+startBtn.onclick = startGame;
+</script>
+</body>
+</html>
