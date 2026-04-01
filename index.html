@@ -45,46 +45,80 @@
   .tile {
     width: 42px;
     height: 56px;
-    background: linear-gradient(145deg, #fff 0%, #e8e0d0 100%);
+    perspective: 400px;
+    cursor: pointer;
+  }
+  .tile-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transition: transform 0.5s;
+    transform-style: preserve-3d;
+  }
+  .tile.flipped .tile-inner {
+    transform: rotateY(180deg);
+  }
+  .tile-front, .tile-back {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    backface-visibility: hidden;
     border-radius: 6px;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 26px;
-    cursor: pointer;
+  }
+  .tile-front {
+    background: linear-gradient(145deg, #fff 0%, #e8e0d0 100%);
+    transform: rotateY(180deg);
     box-shadow: 2px 2px 5px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.8);
-    transition: all 0.15s;
-    user-select: none;
-    position: relative;
   }
-  .tile:hover:not(.removed):not(.selected) {
-    transform: translateY(-3px);
-    box-shadow: 3px 4px 8px rgba(0,0,0,0.5);
+  .tile-back {
+    background: linear-gradient(145deg, #8b0000 0%, #5c0000 100%);
+    box-shadow: 2px 2px 5px rgba(0,0,0,0.4);
+    border: 2px solid #c9a84c;
   }
-  .tile.selected {
-    transform: translateY(-5px) scale(1.05);
-    box-shadow: 0 0 0 3px #ffd700, 4px 6px 12px rgba(0,0,0,0.5);
-    z-index: 10;
+  .tile-back::before {
+    content: '?';
+    font-size: 22px;
+    font-weight: bold;
+    color: #c9a84c;
   }
-  .tile.matched {
-    animation: matchAnim 0.4s ease-out forwards;
+  .tile-back::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border: 1px solid rgba(201, 168, 76, 0.4);
+    border-radius: 4px;
+  }
+  .tile:hover:not(.flipped):not(.matched) .tile-back {
+    box-shadow: 3px 4px 10px rgba(0,0,0,0.6);
+    transform: translateY(-2px);
+  }
+  .tile.matched .tile-inner {
+    animation: matchPop 0.4s ease-out forwards;
+  }
+  @keyframes matchPop {
+    0% { transform: rotateY(180deg) scale(1); }
+    50% { transform: rotateY(180deg) scale(1.2); }
+    100% { transform: rotateY(180deg) scale(1); }
+  }
+  .tile.matched .tile-front {
+    background: linear-gradient(145deg, #d4ffd4 0%, #90ee90 100%);
+    box-shadow: 0 0 15px rgba(144, 238, 144, 0.6);
   }
   .tile.removed {
     visibility: hidden;
     pointer-events: none;
   }
-  @keyframes matchAnim {
-    0% { transform: scale(1); opacity: 1; }
-    50% { transform: scale(1.3) rotate(10deg); }
-    100% { transform: scale(0); opacity: 0; }
-  }
-  .tile.shake {
+  .tile.shake .tile-inner {
     animation: shake 0.3s ease-out;
   }
   @keyframes shake {
-    0%, 100% { transform: translateX(0); }
-    25% { transform: translateX(-5px); }
-    75% { transform: translateX(5px); }
+    0%, 100% { transform: rotateY(180deg) translateX(0); }
+    25% { transform: rotateY(180deg) translateX(-5px); }
+    75% { transform: rotateY(180deg) translateX(5px); }
   }
   #start-btn {
     margin-top: 15px;
@@ -110,7 +144,6 @@
     min-height: 24px;
     text-align: center;
   }
-  .tile.removed { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -132,16 +165,15 @@ const timerEl = document.getElementById('timer');
 const startBtn = document.getElementById('start-btn');
 const msgEl = document.getElementById('msg');
 
-// 麻將牌 Unicode
 const TILES = [
-  '🀇','🀈','🀉','🀊','🀋','🀌','🀍','🀎','🀏', // 萬 1-9
-  '🀙','🀚','🀛','🀜','🀝','🀞','🀟','🀠','🀡', // 筒 1-9
-  '🀐','🀑','🀒','🀓','🀔','🀕','🀖','🀗','🀘', // 條 1-9
-  '🀀','🀁','🀂','🀃', // 東南西北
-  '🀄','🀅','🀆', // 中發白
+  '🀇','🀈','🀉','🀊','🀋','🀌','🀍','🀎','🀏',
+  '🀙','🀚','🀛','🀜','🀝','🀞','🀟','🀠','🀡',
+  '🀐','🀑','🀒','🀓','🀔','🀕','🀖','🀗','🀘',
+  '🀀','🀁','🀂','🀃',
+  '🀄','🀅','🀆',
 ];
 
-let tiles = [], selected = [], matched = 0, moves = 0, startTime = null, timerInterval = null, gameActive = false;
+let tileData = [], selected = [], matched = 0, moves = 0, startTime = null, timerInterval = null, gameActive = false;
 
 function shuffle(arr) {
   for (let i = arr.length - 1; i > 0; i--) {
@@ -162,47 +194,44 @@ function updateTimer() {
 }
 
 function createBoard() {
-  // 32種不同牌，每種2張 = 64張，排成 8x8
   const pool = [...TILES].slice(0, 32);
   const deck = shuffle([...pool, ...pool]);
   board.innerHTML = '';
-  tiles = [];
+  tileData = [];
   deck.forEach((char, idx) => {
-    const el = document.createElement('div');
-    el.className = 'tile';
-    el.textContent = char;
-    el.dataset.index = idx;
-    el.dataset.char = char;
-    el.onclick = () => onTileClick(el);
-    board.appendChild(el);
-    tiles.push({ el, char, matched: false });
+    const tile = document.createElement('div');
+    tile.className = 'tile';
+    tile.innerHTML = `
+      <div class="tile-inner">
+        <div class="tile-back"></div>
+        <div class="tile-front">${char}</div>
+      </div>
+    `;
+    tile.dataset.index = idx;
+    tile.dataset.char = char;
+    tile.onclick = () => onTileClick(idx);
+    board.appendChild(tile);
+    tileData.push({ el: tile, char, matched: false });
   });
 }
 
-function onTileClick(el) {
+function onTileClick(idx) {
   if (!gameActive) return;
-  const idx = parseInt(el.dataset.index);
-  if (tiles[idx].matched || el.classList.contains('selected')) return;
-  
-  el.classList.add('selected');
+  const tile = tileData[idx];
+  if (tile.matched || tile.el.classList.contains('flipped')) return;
+
+  tile.el.classList.add('flipped');
   selected.push(idx);
 
   if (selected.length === 2) {
     moves++;
     movesEl.textContent = moves;
     const [i1, i2] = selected;
-    if (tiles[i1].char === tiles[i2].char) {
-      // 配對成功
-      tiles[i1].matched = true;
-      tiles[i2].matched = true;
-      setTimeout(() => {
-        tiles[i1].el.classList.add('matched');
-        tiles[i2].el.classList.add('matched');
-        setTimeout(() => {
-          tiles[i1].el.classList.add('removed');
-          tiles[i2].el.classList.add('removed');
-        }, 400);
-      }, 200);
+    if (tileData[i1].char === tileData[i2].char) {
+      tileData[i1].matched = true;
+      tileData[i2].matched = true;
+      tileData[i1].el.classList.add('matched');
+      tileData[i2].el.classList.add('matched');
       matched++;
       pairsEl.textContent = matched;
       if (matched === 32) {
@@ -212,18 +241,13 @@ function onTileClick(el) {
         startBtn.textContent = '再玩一次';
       }
     } else {
-      // 配對失敗，晃動
-      tiles[i1].el.classList.add('shake');
-      tiles[i2].el.classList.add('shake');
+      tileData[i1].el.classList.add('shake');
+      tileData[i2].el.classList.add('shake');
       setTimeout(() => {
-        tiles[i1].el.classList.remove('shake');
-        tiles[i2].el.classList.remove('shake');
-      }, 300);
+        tileData[i1].el.classList.remove('flipped', 'shake');
+        tileData[i2].el.classList.remove('flipped', 'shake');
+      }, 800);
     }
-    setTimeout(() => {
-      tiles[i1].el.classList.remove('selected');
-      tiles[i2].el.classList.remove('selected');
-    }, 300);
     selected = [];
   }
 }
